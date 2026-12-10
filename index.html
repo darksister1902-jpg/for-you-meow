@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>7-Rose Glowing Bouquet</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #030305;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    .caption {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255, 220, 230, 0.75);
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      pointer-events: none;
+      text-align: center;
+      text-shadow: 0 0 12px rgba(255, 70, 120, 0.45);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div class="caption">7-Rose Glowing Bouquet · Click anywhere to re-bloom</div>
+
+  <script>
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+
+    let width = 0;
+    let height = 0;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let animId = null;
+    let startTime = 0;
+
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    // Deterministic pseudo-random helper for repeatable wispy strokes
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function buildBouquet() {
+      const cx = width * 0.5;
+      const baseScale = Math.min(width, height) / 760;
+      const anchorY = height * 0.84;
+
+      // 7 roses arranged in a balanced bouquet layout (back-to-front draw order)
+      const roseSpecs = [
+        { x: cx - 125 * baseScale, y: height * 0.25, r: 58 * baseScale, delay: 0.08, seed: 101, hueShift: -6 },
+        { x: cx + 125 * baseScale, y: height * 0.25, r: 58 * baseScale, delay: 0.14, seed: 202, hueShift: 6 },
+        { x: cx,               y: height * 0.18, r: 66 * baseScale, delay: 0.00, seed: 303, hueShift: 0 },
+        { x: cx - 165 * baseScale, y: height * 0.43, r: 54 * baseScale, delay: 0.22, seed: 404, hueShift: -4 },
+        { x: cx + 165 * baseScale, y: height * 0.43, r: 54 * baseScale, delay: 0.26, seed: 505, hueShift: 4 },
+        { x: cx - 72 * baseScale,  y: height * 0.48, r: 62 * baseScale, delay: 0.18, seed: 606, hueShift: -2 },
+        { x: cx + 72 * baseScale,  y: height * 0.48, r: 62 * baseScale, delay: 0.20, seed: 707, hueShift: 3 },
+      ];
+
+      return { cx, anchorY, baseScale, roseSpecs };
+    }
+
+    function drawGlowingStems(bouquet, progress) {
+      const { cx, anchorY, roseSpecs } = bouquet;
+      const rng = mulberry32(9001);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+
+      roseSpecs.forEach((rose, idx) => {
+        const stemProgress = Math.max(0, Math.min(1, (progress - rose.delay * 0.5) / 0.65));
+        if (stemProgress <= 0) return;
+
+        const ctrlX = cx + (rose.x - cx) * 0.35 + (idx - 3) * 14;
+        const ctrlY = (rose.y + anchorY) * 0.52;
+
+        // Core emerald/lime glowing stem
+        ctx.beginPath();
+        ctx.moveTo(cx, anchorY);
+        const t = stemProgress;
+        const endX = (1 - t) * (1 - t) * cx + 2 * (1 - t) * t * ctrlX + t * t * rose.x;
+        const endY = (1 - t) * (1 - t) * anchorY + 2 * (1 - t) * t * ctrlY + t * t * (rose.y + rose.r * 0.45);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
+
+        ctx.strokeStyle = "rgba(45, 225, 95, 0.55)";
+        ctx.lineWidth = 4.5 * bouquet.baseScale;
+        ctx.shadowColor = "rgba(70, 255, 120, 0.85)";
+        ctx.shadowBlur = 16;
+        ctx.stroke();
+
+        // Wispy white-green brush filaments along stem
+        const filaments = 14;
+        for (let i = 0; i < filaments; i++) {
+          const u = (i / filaments) * stemProgress;
+          const px = (1 - u) * (1 - u) * cx + 2 * (1 - u) * u * ctrlX + u * u * rose.x;
+          const py = (1 - u) * (1 - u) * anchorY + 2 * (1 - u) * u * ctrlY + u * u * (rose.y + rose.r * 0.45);
+          const angle = (rng() - 0.5) * Math.PI * 1.4;
+          const len = (10 + rng() * 24) * bouquet.baseScale;
+
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px + Math.cos(angle) * len, py + Math.sin(angle) * len * 0.6);
+          ctx.strokeStyle = rng() > 0.45 ? "rgba(220, 255, 235, 0.24)" : "rgba(95, 255, 140, 0.28)";
+          ctx.lineWidth = 1.1;
+          ctx.shadowBlur = 8;
+          ctx.stroke();
+        }
+      });
+
+      ctx.restore();
+    }
+
+    function drawRose(rose, timeSec) {
+      const bloom = Math.max(0, Math.min(1, (timeSec - rose.delay) / 0.95));
+      if (bloom <= 0) return;
+
+      const easeOut = 1 - Math.pow(1 - bloom, 3);
+      const sway = Math.sin(timeSec * 1.6 + rose.seed) * 2.5;
+      const rx = rose.x + sway;
+      const ry = rose.y + Math.cos(timeSec * 1.3 + rose.seed) * 1.8;
+      const R = rose.r * easeOut;
+      const rng = mulberry32(rose.seed);
+
+      ctx.save();
+      ctx.translate(rx, ry);
+
+      // Soft crimson/rose aura behind each bloom
+      const aura = ctx.createRadialGradient(0, 0, R * 0.1, 0, 0, R * 1.55);
+      aura.addColorStop(0, "rgba(255, 75, 125, 0.35)");
+      aura.addColorStop(0.55, "rgba(215, 30, 80, 0.14)");
+      aura.addColorStop(1, "rgba(215, 30, 80, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, R * 1.55, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Layered rose petals from outer ring to inner spiral
+      const layers = [
+        { count: 7, radius: R * 0.96, width: R * 0.66, tilt: 0.0,  alpha: 0.88, light: 54 },
+        { count: 6, radius: R * 0.72, width: R * 0.54, tilt: 0.35, alpha: 0.93, light: 59 },
+        { count: 5, radius: R * 0.48, width: R * 0.40, tilt: 0.70, alpha: 0.97, light: 64 },
+        { count: 4, radius: R * 0.24, width: R * 0.25, tilt: 1.05, alpha: 1.00, light: 69 },
+      ];
+
+      layers.forEach((layer, lIdx) => {
+        for (let i = 0; i < layer.count; i++) {
+          const angle = (i / layer.count) * Math.PI * 2 + layer.tilt + rose.seed * 0.1;
+          ctx.save();
+          ctx.rotate(angle);
+
+          const px = layer.radius * 0.45;
+          const py = 0;
+          const pw = layer.radius * 0.68;
+          const ph = layer.width;
+
+          const grad = ctx.createLinearGradient(px - pw * 0.5, 0, px + pw * 0.8, 0);
+          const baseHue = 345 + rose.hueShift + lIdx * 2;
+          grad.addColorStop(0, `hsla(${baseHue}, 92%, ${layer.light - 14}%, ${layer.alpha})`);
+          grad.addColorStop(0.65, `hsla(${baseHue + 4}, 96%, ${layer.light}%, ${layer.alpha})`);
+          grad.addColorStop(1, `hsla(${baseHue + 10}, 100%, ${layer.light + 12}%, ${layer.alpha})`);
+
+          ctx.fillStyle = grad;
+          ctx.shadowColor = "rgba(255, 90, 140, 0.55)";
+          ctx.shadowBlur = 12;
+
+          // Sculpted rose petal silhouette with gentle top cup
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(
+            pw * 0.35, -ph * 0.85,
+            pw * 1.15, -ph * 0.65,
+            pw * 1.05, 0
+          );
+          ctx.bezierCurveTo(
+            pw * 1.15, ph * 0.65,
+            pw * 0.35, ph * 0.85,
+            0, 0
+          );
+          ctx.closePath();
+          ctx.fill();
+
+          // Subtle luminous rim highlight along petal edge
+          ctx.strokeStyle = "rgba(255, 225, 235, 0.45)";
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+
+          ctx.restore();
+        }
+      });
+
+      // Wispy light-streak & fine fiber highlights (matching the photo's glowing hair/streak look)
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const streakCount = 42;
+      for (let s = 0; s < streakCount; s++) {
+        const ang = rng() * Math.PI * 2;
+        const dist = (0.2 + rng() * 0.95) * R;
+        const sx = Math.cos(ang) * dist;
+        const sy = Math.sin(ang) * dist;
+        const len = (10 + rng() * 26) * bouquetScale(rose);
+        const dir = ang + (rng() - 0.5) * 0.9;
+
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(dir) * len, sy + Math.sin(dir) * len);
+        ctx.strokeStyle = rng() > 0.35
+          ? `rgba(255, 245, 250, ${0.14 + rng() * 0.22})`
+          : `rgba(255, 130, 170, ${0.18 + rng() * 0.24})`;
+        ctx.lineWidth = 0.8 + rng() * 1.1;
+        ctx.shadowColor = "rgba(255, 230, 240, 0.7)";
+        ctx.shadowBlur = 8;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.restore();
+    }
+
+    function bouquetScale(rose) {
+      return Math.max(0.65, rose.r / 60);
+    }
+
+    function render(now) {
+      if (!startTime) startTime = now;
+      const elapsed = (now - startTime) / 1000;
+
+      // Deep dark background with subtle trail fade
+      ctx.fillStyle = "rgba(4, 4, 7, 0.32)";
+      ctx.fillRect(0, 0, width, height);
+
+      const bouquet = buildBouquet();
+      const overallProgress = Math.min(1, elapsed / 1.35);
+
+      drawGlowingStems(bouquet, overallProgress);
+      bouquet.roseSpecs.forEach((rose) => drawRose(rose, elapsed));
+
+      animId = requestAnimationFrame(render);
+    }
+
+    function restartBloom() {
+      ctx.fillStyle = "#030305";
+      ctx.fillRect(0, 0, width, height);
+      startTime = performance.now();
+      if (!animId) {
+        animId = requestAnimationFrame(render);
+      }
+    }
+
+    window.addEventListener("resize", () => {
+      resize();
+      restartBloom();
+    });
+
+    canvas.addEventListener("click", restartBloom);
+
+    resize();
+    restartBloom();
+  </script>
+</body>
+</html>
